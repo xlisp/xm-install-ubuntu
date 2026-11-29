@@ -237,11 +237,19 @@ say "no root filesystem or no USB host after ${i} s (rootdev=${rootdev:-none}, h
 #   +90 s  root device with the thor-root label found (UFS + label scan OK)
 #   +45 s  block devices exist, but no thor-root label (label scan / content)
 #   +38 s  no block devices at all (UFS still not up)
-# P3: +80 s if pm8350c ldo10 registered (the rail UFS/USB PHYs wait for).
-grep -q l10c /sys/class/regulator/regulator.*/name 2>/dev/null && {
-	say "P3: ldo10 registered"
-	sleep 80
-}
+# P3 ladder: total-regulator-count decides the extra delay. The count is
+# what the diag screen also shows; the host decodes it from the return time.
+#   +14 s >=  1 regulator   (something probed)
+#   +28 s >= 15 regulators  (at least one PMIC registered)
+#   +42 s >= 30 regulators  (several PMICs; pm8350c alone would be ~20)
+#   +80 s ldo10 registered  (pm8350c fully working)
+#   +45 s sdX disks         (UFS up)
+#   +90 s root label found
+nreg="$(cat /sys/class/regulator/regulator.*/name 2>/dev/null | grep -c .)"
+[ "$nreg" -ge 1 ]  && { say "P3a: $nreg regulators"; sleep 14; }
+[ "$nreg" -ge 15 ] && { say "P3b: 15+ regulators"; sleep 14; }
+[ "$nreg" -ge 30 ] && { say "P3c: 30+ regulators"; sleep 14; }
+grep -q l10c /sys/class/regulator/regulator.*/name 2>/dev/null && { say "P3d: ldo10 registered"; sleep 80; }
 # P2: sdX = UFS SCSI disks up. +45 s; +90 s = label found.
 [ -n "$(ls /sys/block/sd* 2>/dev/null)" ] && { say "P2: sd disks present ($(ls /sys/block/sd* 2>/dev/null | wc -l))"; sleep 45; }
 [ -n "$rootdev" ] && { say "P1 marker: root found, waiting 90 s"; sleep 90; }

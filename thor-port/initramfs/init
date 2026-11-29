@@ -38,19 +38,19 @@ say "started, kernel $(uname -r)"
 	done
 ) &
 (
-	sleep 12
+	# early: the system stops printing ~5-10 s after init starts, so look now
+	sleep 2
 	mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
 	say "diag: devices_deferred"
-	head -20 /sys/kernel/debug/devices_deferred 2>&1
-	say "diag: regulators l5b/l10c/l2b"
-	grep -E "l5b|l10c|l2b" /sys/kernel/debug/regulator/regulator_summary 2>&1 | head -6
-	say "diag: udc: $(ls /sys/class/udc 2>&1)"
-	say "diag: dmesg rpmh/rsc/regulator/phy"
-	dmesg | grep -iE "rpmh|rsc|cmd-db|regulator|eusb|dwc3|qmp" | grep -vE "initcall|calling|returned" | tail -12
-	sleep 30
-	say "diag2: devices_deferred"
-	head -12 /sys/kernel/debug/devices_deferred 2>&1
-	say "diag2: udc: $(ls /sys/class/udc 2>&1)"
+	head -14 /sys/kernel/debug/devices_deferred 2>&1
+	say "diag: supplier links of 88e3000.phy / 1d80000.phy / a600000.usb"
+	for l in /sys/class/devlink/*--platform:88e3000.phy /sys/class/devlink/*--platform:1d80000.phy /sys/class/devlink/*--platform:a600000.usb; do
+		[ -e "$l/status" ] && echo "${l##*/} $(cat "$l/status")"
+	done
+	say "diag: udc=$(ls /sys/class/udc 2>&1) l5b/l10c:"
+	grep -E "l5b|l10c" /sys/kernel/debug/regulator/regulator_summary 2>&1 | head -4
+	say "diag: dmesg rpmh/rsc/regulator"
+	dmesg | grep -iE "rpmh|rsc|cmd-db|regulator" | grep -vE "initcall|calling|returned" | tail -8
 ) &
 
 # --- USB gadget: NCM (172.16.42.1) + ACM serial -----------------------------

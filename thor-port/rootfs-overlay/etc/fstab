@@ -1,2 +1,3 @@
-# root (Android userdata partition) is mounted by the kernel from root=
-/dev/sda36	/		ext4	errors=remount-ro	0	1
+# root: the ext4 volume labelled thor-root (the Android userdata partition),
+# mounted by the initramfs (label scan) and the kernel (root=PARTLABEL=).
+LABEL=thor-root	/		ext4	errors=remount-ro	0	1

@@ -1,56 +1,61 @@
 #!/bin/bash
 # Build Android boot v4 images (boot.img + vendor_boot.img) for the Xiaomi
-# 12S Ultra (thor) from a kernel Image and the mainline DTB.
+# 12S Ultra (thor) from the kernel Image, the mainline DTB and the initramfs.
 #
-# Only WRITES FILES; never flashes. Layout facts from the Diting port
-# (identical ABL ids verified against the thor vendor DTB:
-#  qcom,msm-id <531 65536 540 65536 530 65536>, qcom,board-id <65544 0>).
+# Only WRITES FILES; never flashes. Header version, page size, load
+# addresses and the ABL ids come from thor-port/bootimg.conf.
+#
+#   thor-mkbootimg --kernel Image --dtb DTB --ramdisk INITRD --out DIR
+#                   [--cmdline "args"] [--name SUFFIX] [--conf FILE] [--debug]
+#
+# --debug: boot images for bring-up. The msm DRM driver is disabled in the
+# DTB, so nothing replaces simpledrm and the kernel console stays visible
+# on the ABL splash framebuffer; kernel logging is verbose. The USB gadget
+# does not depend on it.
 set -euo pipefail
 
+here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
 	cat >&2 <<U
-usage: thor-mkbootimg --kernel Image --dtb dtb --out DIR [--cmdline "args"]
+usage: thor-mkbootimg --kernel Image --dtb dtb --ramdisk initrd --out DIR
+                       [--cmdline "args"] [--name SUFFIX] [--conf FILE] [--debug]
 U
 	exit 2
 }
 
-kernel='' dtb='' out='' cmdline_extra='' name=''
+kernel='' dtb='' ramdisk='' out='' cmdline_extra='' name='' conf="${THOR_BOOTIMG_CONF:-$here/bootimg.conf}" debug=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--kernel) kernel="$2"; shift 2 ;;
 	--dtb) dtb="$2"; shift 2 ;;
+	--ramdisk) ramdisk="$2"; shift 2 ;;
 	--out) out="$2"; shift 2 ;;
 	--cmdline) cmdline_extra="$2"; shift 2 ;;
 	--name) name="$2"; shift 2 ;;
+	--conf) conf="$2"; shift 2 ;;
+	--debug) debug=1; shift ;;
 	*) usage ;;
 	esac
 done
-[ -n "$kernel" ] && [ -n "$dtb" ] && [ -n "$out" ] || usage
+[ -n "$kernel" ] && [ -n "$dtb" ] && [ -n "$ramdisk" ] && [ -n "$out" ] || usage
+for f in "$kernel" "$dtb" "$ramdisk" "$conf"; do
+	[ -s "$f" ] || { echo "thor-mkbootimg: missing or empty: $f" >&2; exit 1; }
+done
 for t in fdtput fdtget python3; do
 	command -v "$t" >/dev/null || { echo "thor-mkbootimg: needs $t" >&2; exit 1; }
 done
 
-MKBOOTIMG="${MKBOOTIMG:-/Users/xlisp/PyPro/xiaomi_install_ubuntu/downloads/mkbootimg.py}"
+# shellcheck source=bootimg.conf
+. "$conf"
+: "${BOOT_HEADER_VERSION:?}" "${BOOT_PAGESIZE:?}" "${VENDOR_BOOT_BASE:?}" "${BOOT_CMDLINE_BASE:?}"
 
-BOOT_HEADER_VERSION=4
-BOOT_PAGESIZE=4096
-BOOT_OS_VERSION="12.0.0"
-BOOT_OS_PATCH_LEVEL="2025-09"
-VENDOR_BOOT_BASE=0x00000000
-VENDOR_BOOT_KERNEL_OFFSET=0x00008000
-VENDOR_BOOT_RAMDISK_OFFSET=0x01000000
-VENDOR_BOOT_TAGS_OFFSET=0x00000100
-VENDOR_BOOT_DTB_OFFSET=0x01f00000
-BOOT_PARTITION_SIZE=201326592
-VENDOR_BOOT_PARTITION_SIZE=100663296
-ABL_MSM_ID="531 65536 540 65536 530 65536"
-ABL_BOARD_ID="65544 0"
-ABL_SPLASH_ADDR=0xb8000000
+MKBOOTIMG="${MKBOOTIMG:-$here/../downloads/mkbootimg.py}"
+BTADDR_FILE="${THOR_BT_ADDRESS_FILE:-$here/bt-address}"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Stock kernel is an uncompressed arm64 Image; keep ours the same.
+# The stock kernel is an uncompressed arm64 Image; keep ours the same.
 if [ "$(od -An -tx1 -j56 -N4 "$kernel" | tr -d ' ')" != "41524d64" ]; then
 	echo "thor-mkbootimg: $kernel is not an arm64 Image" >&2
 	exit 1
@@ -63,8 +68,9 @@ fdtput -t i "$tmp/dtb" / qcom,msm-id $ABL_MSM_ID
 # shellcheck disable=SC2086
 fdtput -t i "$tmp/dtb" / qcom,board-id $ABL_BOARD_ID
 
-# ABL keeps the panel powered (continuous splash) only if it finds the
-# vendor-named /reserved-memory/splash_region node.
+# ABL keeps the panel powered for the kernel (continuous splash) only if it
+# finds the vendor-named /reserved-memory/splash_region node; otherwise it
+# powers the display down and the simple-framebuffer stays black.
 splash="$(fdtget -l "$tmp/dtb" /reserved-memory | grep -m1 "^memory@${ABL_SPLASH_ADDR#0x}$" || true)"
 if [ -n "$splash" ]; then
 	reg="$(fdtget -tx "$tmp/dtb" "/reserved-memory/$splash" reg)"
@@ -74,23 +80,36 @@ if [ -n "$splash" ]; then
 	fdtput -tx "$tmp/dtb" /reserved-memory/splash_region reg $reg
 	fdtput -t s "$tmp/dtb" /reserved-memory/splash_region label cont_splash_region
 	fdtput -t s "$tmp/dtb" /reserved-memory/splash_region no-map ""
+else
+	echo "thor-mkbootimg: WARNING: no splash memory node at $ABL_SPLASH_ADDR" >&2
 fi
 
-# Bluetooth address: the controller reports an invalid one (same as the
-# Diting port), so bake the device's real identity into the DTB. Address
-# = wlan MAC + 1 (root-adb read of persist/qca6490/wlan_mac.bin before
-# flashing), stored in thor-port/bt-address.
+# Bluetooth address: the controller reports an invalid one (as on Diting), so
+# bake the device's identity (wlan MAC + 1, thor-port/bt-address) into the DTB.
 bt=/soc@0/geniqup@8c0000/serial@894000/bluetooth
-BTADDR_FILE="${THOR_BT_ADDRESS_FILE:-$(dirname "$0")/bt-address}"
 if fdtget "$tmp/dtb" "$bt" compatible >/dev/null 2>&1 && [ -s "$BTADDR_FILE" ]; then
 	btaddr="$(tr -d ' \n' < "$BTADDR_FILE")"
+	# local-bd-address is little-endian: least significant address byte first
 	# shellcheck disable=SC2086
 	fdtput -t bx "$tmp/dtb" "$bt" local-bd-address \
 		$(echo "$btaddr" | awk -F: '{print tolower($6), tolower($5), tolower($4), tolower($3), tolower($2), tolower($1)}')
 	echo "thor-mkbootimg: local-bd-address $btaddr injected"
 fi
 
-cmdline="console=tty0 earlycon fw_devlink.sync_state=timeout root=/dev/sda36 rw${cmdline_extra:+ $cmdline_extra}"
+mdss=/soc@0/display-subsystem@ae00000
+if [ "$debug" = 1 ] && fdtget "$tmp/dtb" "$mdss" compatible >/dev/null 2>&1; then
+	fdtput -t s "$tmp/dtb" "$mdss" status disabled
+	echo "thor-mkbootimg: debug image: msm DRM disabled, console stays on the splash framebuffer"
+fi
+
+cmdline="$BOOT_CMDLINE_BASE"
+if [ "$debug" = 1 ]; then
+	cmdline="$cmdline ignore_loglevel initcall_debug"
+fi
+# root= is only a fallback for an image without /init; the initramfs finds the
+# root itself (ext4 volume labelled thor-root).
+cmdline="$cmdline root=PARTLABEL=userdata rw rootwait${cmdline_extra:+ $cmdline_extra}"
+
 mkdir -p "$out"
 suffix="${name:+-$name}"
 boot="$out/boot$suffix.img"
@@ -108,15 +127,17 @@ python3 "$MKBOOTIMG" \
 	--dtb_offset "$VENDOR_BOOT_DTB_OFFSET" \
 	--kernel "$kernel" \
 	--dtb "$tmp/dtb" \
+	--vendor_ramdisk "$ramdisk" \
 	--vendor_cmdline "$cmdline" \
 	--vendor_boot "$vboot.tmp" \
 	-o "$boot.tmp"
 
 for f in "$boot.tmp:$BOOT_PARTITION_SIZE" "$vboot.tmp:$VENDOR_BOOT_PARTITION_SIZE"; do
-	file="${f%%:*}" limit="${f##*:}"
+	file="${f%%:*}"
+	limit="${f##*:}"
 	sz=$(stat -f %z "$file")
 	if [ "$sz" -gt "$limit" ]; then
-		echo "thor-mkbootimg: $file is $sz bytes, partition holds $limit" >&2
+		echo "thor-mkbootimg: $file is $sz bytes, the partition holds $limit" >&2
 		exit 1
 	fi
 done

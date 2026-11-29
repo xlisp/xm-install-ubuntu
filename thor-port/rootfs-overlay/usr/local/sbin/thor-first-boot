@@ -23,6 +23,9 @@ fi
 # SSH host keys (openssh-server preinstalled; do it here, not at image build).
 ssh-keygen -A
 
+# Console login on the USB serial port (sshd stays key-only).
+echo "root:thor" | chpasswd
+
 # The key the build host dropped at flash time.
 if [ -f /root/.ssh/authorized_keys.flash ]; then
 	mkdir -p /root/.ssh

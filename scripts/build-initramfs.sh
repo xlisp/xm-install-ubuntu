@@ -28,7 +28,7 @@ chmod 755 "$IR/bin/busybox"
 # applets used by /init, the gadget script and the rescue shells
 for a in sh cat echo mount umount switch_root ip ifconfig sleep cttyhack sed ls \
 	mkdir mdev grep head dd tr cut xxd hexdump kill killall setsid chroot nc \
-	telnetd uname sync ps vi chmod ln cp rm mv find hostname reboot poweroff; do
+	telnetd uname sync ps vi chmod ln cp rm mv find hostname reboot poweroff dmesg tail; do
 	ln -sf busybox "$IR/bin/$a"
 done
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$IR/etc/passwd"

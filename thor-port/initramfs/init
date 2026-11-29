@@ -27,6 +27,23 @@ mount -t devpts devpts /dev/pts
 
 say "started, kernel $(uname -r)"
 
+# --- diagnostics on the screen: why are the USB/UFS PHYs deferred? ---------
+(
+	sleep 12
+	mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+	say "diag: devices_deferred"
+	head -20 /sys/kernel/debug/devices_deferred 2>&1
+	say "diag: regulators l5b/l10c/l2b"
+	grep -E "l5b|l10c|l2b" /sys/kernel/debug/regulator/regulator_summary 2>&1 | head -6
+	say "diag: udc: $(ls /sys/class/udc 2>&1)"
+	say "diag: dmesg rpmh/rsc/regulator/phy"
+	dmesg | grep -iE "rpmh|rsc|cmd-db|regulator|eusb|dwc3|qmp" | grep -vE "initcall|calling|returned" | tail -12
+	sleep 30
+	say "diag2: devices_deferred"
+	head -12 /sys/kernel/debug/devices_deferred 2>&1
+	say "diag2: udc: $(ls /sys/class/udc 2>&1)"
+) &
+
 # --- USB gadget: NCM (172.16.42.1) + ACM serial -----------------------------
 (
 	i=0

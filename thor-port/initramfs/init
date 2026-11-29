@@ -28,6 +28,15 @@ mount -t devpts devpts /dev/pts
 say "started, kernel $(uname -r)"
 
 # --- diagnostics on the screen: why are the USB/UFS PHYs deferred? ---------
+# heartbeat: tells a frozen screen apart from a screen that is just waiting
+(
+	n=0
+	while [ "$n" -lt 60 ]; do
+		sleep 5
+		n=$((n + 5))
+		echo "thor-initramfs: alive ${n}s udc=$(ls /sys/class/udc 2>/dev/null | wc -l) blk=$(ls /sys/block 2>/dev/null | wc -l)"
+	done
+) &
 (
 	sleep 12
 	mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null

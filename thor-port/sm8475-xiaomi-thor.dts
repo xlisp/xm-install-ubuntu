@@ -340,11 +340,17 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		/* Touch analog supply (vendor fts avdd-supply: l9c, fixed 3.3 V) */
+		/*
+		 * Touch analog supply (vendor fts avdd-supply: l9c, 3.3 V).
+		 * A PLDO only has 8 mV steps (3.296/3.304 V around 3.3 V); a
+		 * 3300000..3300000 constraint is unsupportable, the regulator
+		 * fails to register and the whole pm8350c rpmh-regulators device
+		 * (incl. ldo10, the USB/UFS/PCIe PHY pll supply) never probes.
+		 */
 		vreg_l9c_3p3: ldo9 {
 			regulator-name = "vreg_l9c_3p3";
-			regulator-min-microvolt = <3300000>;
-			regulator-max-microvolt = <3300000>;
+			regulator-min-microvolt = <3296000>;
+			regulator-max-microvolt = <3304000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 

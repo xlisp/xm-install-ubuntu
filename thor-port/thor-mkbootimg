@@ -104,7 +104,7 @@ fi
 
 cmdline="$BOOT_CMDLINE_BASE"
 if [ "$debug" = 1 ]; then
-	cmdline="$cmdline ignore_loglevel initcall_debug"
+	cmdline="$cmdline ignore_loglevel initcall_debug thor.requireusb=1"
 fi
 # root= is only a fallback for an image without /init; the initramfs finds the
 # root itself (ext4 volume labelled thor-root).

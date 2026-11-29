@@ -76,6 +76,20 @@ if [ -n "$splash" ]; then
 	fdtput -t s "$tmp/dtb" /reserved-memory/splash_region no-map ""
 fi
 
+# Bluetooth address: the controller reports an invalid one (same as the
+# Diting port), so bake the device's real identity into the DTB. Address
+# = wlan MAC + 1 (root-adb read of persist/qca6490/wlan_mac.bin before
+# flashing), stored in thor-port/bt-address.
+bt=/soc@0/geniqup@8c0000/serial@894000/bluetooth
+BTADDR_FILE="${THOR_BT_ADDRESS_FILE:-$(dirname "$0")/bt-address}"
+if fdtget "$tmp/dtb" "$bt" compatible >/dev/null 2>&1 && [ -s "$BTADDR_FILE" ]; then
+	btaddr="$(tr -d ' \n' < "$BTADDR_FILE")"
+	# shellcheck disable=SC2086
+	fdtput -t bx "$tmp/dtb" "$bt" local-bd-address \
+		$(echo "$btaddr" | awk -F: '{print tolower($6), tolower($5), tolower($4), tolower($3), tolower($2), tolower($1)}')
+	echo "thor-mkbootimg: local-bd-address $btaddr injected"
+fi
+
 cmdline="console=tty0 earlycon fw_devlink.sync_state=timeout root=/dev/sda36 rw${cmdline_extra:+ $cmdline_extra}"
 mkdir -p "$out"
 suffix="${name:+-$name}"

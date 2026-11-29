@@ -9,7 +9,7 @@ ROOT="/Users/xlisp/PyPro/xiaomi_install_ubuntu"
 OUT="$ROOT/output"
 FB="fastboot"
 
-for f in "$OUT/boot.img" "$OUT/vendor_boot.img"; do
+for f in "$OUT/boot.img" "$OUT/vendor_boot.img" "$OUT/rootfs-sparse.img"; do
 	[ -f "$f" ] || { echo "missing $f; run build-image.sh first" >&2; exit 1; }
 done
 
@@ -27,8 +27,8 @@ $FB set_active b
 
 if [ "${1:-}" != "--boot-only" ]; then
 	[ -f "$OUT/rootfs.img" ] || { echo "missing $OUT/rootfs.img" >&2; exit 1; }
-	echo "== flashing userdata (wipes Android data) =="
-	$FB flash userdata "$OUT/rootfs.img"
+	echo "== flashing userdata (wipes Android data; sparse, streamed) =="
+	$FB flash userdata "$OUT/rootfs-sparse.img"
 fi
 
 echo "== done; rebooting =="

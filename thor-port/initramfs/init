@@ -151,8 +151,12 @@ mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts
 
 cmdline="$(cat /proc/cmdline)"
+# the LAST occurrence on the cmdline wins (later values override earlier ones)
 case " $cmdline " in
-*" thor.hold="*) hold=1 ;;
+*" thor.requireusb=0"*) requireusb="" ;;
+esac
+case " $cmdline " in
+*" thor.hold=1"*) hold=1 ;;
 *) hold="" ;;
 esac
 autoreturn="$(echo " $cmdline " | sed -n 's/.* thor\.autoreturn=\([0-9]*\).*/\1/p')"
@@ -229,18 +233,37 @@ fi
 # --- stay: diagnostics on the screen, fastboot on request -------------------
 dmesg -n 1
 say "no root filesystem or no USB host after ${i} s (rootdev=${rootdev:-none}, hold=${hold:-0})"
+# P1 markers, told apart by the return time:
+#   +90 s  root device with the thor-root label found (UFS + label scan OK)
+#   +45 s  block devices exist, but no thor-root label (label scan / content)
+#   +38 s  no block devices at all (UFS still not up)
+# P3: +80 s if pm8350c ldo10 registered (the rail UFS/USB PHYs wait for).
+grep -q l10c /sys/class/regulator/regulator.*/name 2>/dev/null && {
+	say "P3: ldo10 registered"
+	sleep 80
+}
+# P2: sdX = UFS SCSI disks up. +45 s; +90 s = label found.
+[ -n "$(ls /sys/block/sd* 2>/dev/null)" ] && { say "P2: sd disks present ($(ls /sys/block/sd* 2>/dev/null | wc -l))"; sleep 45; }
+[ -n "$rootdev" ] && { say "P1 marker: root found, waiting 90 s"; sleep 90; }
 diag
 watch_keys
 
 code=0
 [ -n "$rootdev" ] && code=$((code + 1))
-usb_host_attached && code=$((code + 2))
-[ -e /dev/ttyGS0 ] && code=$((code + 4))
-[ -d /sys/kernel/config/usb_gadget/thor ] && code=$((code + 8))
+[ -n "$(ls /sys/class/udc 2>/dev/null)" ] && code=$((code + 2))
+[ -d /sys/kernel/config/usb_gadget/thor ] && code=$((code + 4))
+[ -e /dev/ttyGS0 ] && code=$((code + 8))
+cat /sys/class/regulator/regulator.*/name 2>/dev/null | grep -q l10c && code=$((code + 16))
+mounted=0
+mountpoint -q /newroot 2>/dev/null || mount | grep -q " on /newroot " && mounted=1
+[ "$mounted" = 1 ] && code=$((code + 32))
+usb_host_attached && code=$((code + 64))
 [ -n "$hold" ] && autoreturn=99999
 deadline=$((autoreturn + code * 5))
+[ "$deadline" -lt 5 ] && deadline=5
 
-echo "status code $code (1 root found, 2 usb host attached, 4 ttyGS0, 8 gadget created)"
+echo "status code $code"
+echo "bits: 1 root-label, 2 udc, 4 gadget-dir, 8 ttyGS0, 16 ldo10, 32 root-mounted, 64 usb-host"
 echo "VOLUME DOWN: back to fastboot now."
 echo "Without it: fastboot in ${deadline} s."
 echo "With USB: root shell on the serial port and telnet 172.16.42.1 / 169.254.42.1 port 2323."

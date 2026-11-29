@@ -25,12 +25,16 @@ properties:
   vci-supply:
     description: 3.0 V analog supply
 
+  vddd-supply:
+    description: 1.5 V digital core supply
+
 required:
   - compatible
   - reg
   - reset-gpios
   - vddio-supply
   - vci-supply
+  - vddd-supply
   - port
 
 unevaluatedProperties: false

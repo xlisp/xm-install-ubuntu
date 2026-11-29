@@ -28,6 +28,9 @@ DTB="$ROOT/thor-build/arch/arm64/boot/dts/qcom/sm8475-xiaomi-thor.dtb"
 
 [ -x "$MKE2FS" ] || { echo "mke2fs missing (e2fsprogs-local)" >&2; exit 1; }
 [ -s "$IMAGE" ] && [ -s "$DTB" ] || { echo "kernel Image/DTB missing; run build-kernel-macos.sh" >&2; exit 1; }
+# one unsupportable regulator constraint unregisters a whole PMIC and leaves
+# its consumers deferred forever (USB, UFS, ...): check before anything is built
+python3 "$ROOT/scripts/verify-regulators.py" "$DTB" | tail -n 1
 [ -s "$OUT/initramfs.cpio.gz" ] || { echo "initramfs missing; run build-initramfs.sh" >&2; exit 1; }
 
 if [ "${THOR_BOOT_ONLY:-0}" != 1 ]; then

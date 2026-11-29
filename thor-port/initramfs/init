@@ -19,6 +19,38 @@ say() {
 	echo "thor-initramfs: $*" >> /initramfs.log
 }
 
+# Reboot into fastboot (ABL) without the button combo, also from this
+# initramfs that has no reboot(8) with arguments: reboot reason 2
+# ("bootloader") into the PMK8350 SDAM cell at 0x48, then an immediate reset.
+# Same method as the Diting port's diting-reboot-bootloader.
+to_fastboot() {
+	say "$* -> rebooting to fastboot"
+	cell=""
+	for d in /sys/bus/nvmem/devices/*; do
+		case "$(readlink -f "$d/of_node" 2>/dev/null)" in
+		*/pmic@0/nvram@7100) cell="$d/nvmem" ;;
+		esac
+	done
+	if [ -n "$cell" ]; then
+		printf '\004' | dd of="$cell" bs=1 seek=72 count=1 conv=notrunc 2>/dev/null
+	else
+		say "WARNING: PMK8350 SDAM (nvram@7100) not found, plain reboot"
+	fi
+	sync
+	echo 1 > /proc/sys/kernel/sysrq
+	echo b > /proc/sysrq-trigger
+	sleep 5
+	reboot -f
+}
+
+# "configured" once a USB host is attached to the gadget
+usb_host_attached() {
+	case "$(cat /sys/class/udc/*/state 2>/dev/null)" in
+	*configured*) return 0 ;;
+	esac
+	return 1
+}
+
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
@@ -132,6 +164,21 @@ if [ -z "$hold" ] && [ -n "$rootdev" ] && mount -o rw "$rootdev" /newroot; then
 	kill "$console_pid" 2>/dev/null
 	kill "$gadget_pid" 2>/dev/null
 	exec switch_root /newroot /sbin/init
+fi
+
+# --- no root filesystem: stay only while somebody can look -----------------
+# With a host attached (or thor.hold) the rescue shells below are reachable.
+# Otherwise there is nothing to see here and no way to see it: go back to
+# fastboot by itself, so a failed boot never needs the button combo.
+if [ -z "$hold" ]; then
+	i=0
+	while [ "$i" -lt 30 ] && ! usb_host_attached; do
+		sleep 2
+		i=$((i + 2))
+	done
+	if ! usb_host_attached; then
+		to_fastboot "no root filesystem and no USB host"
+	fi
 fi
 
 say "staying in the initramfs${hold:+ (thor.hold)}: shells on /dev/ttyGS0 and tcp/2323"

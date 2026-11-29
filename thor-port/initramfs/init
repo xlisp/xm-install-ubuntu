@@ -111,9 +111,11 @@ echo "root device   : ${rootdev:-not found} ; usb gadget: $([ -d /sys/kernel/con
 	echo "input devices  : $(for d in /sys/class/input/input*; do echo -n "$(cat "$d/name" 2>/dev/null) "; done)"
 	echo "--- deferred devices -------------------------------------------------"
 	head -n 12 /sys/kernel/debug/devices_deferred 2>&1
+	echo "--- regulator errors (dmesg) -----------------------------------------"
+	dmesg | grep -iE "unsupportable|could not find RPMH|failed to register|probe of .*regulators-|regulators-[0-9]|Invalid Command DB|command db" | tail -n 14
 	echo "--- probe errors (dmesg) ---------------------------------------------"
-	dmesg | grep -iE "failed|error|timed out|not ready|unsupportable|could not|cannot" |
-		grep -viE "initcall|devlink|regulator_init|no fixed|firmware" | tail -n 12
+	dmesg | grep -iE "failed|error|timed out|not ready|deferred" |
+		grep -viE "initcall|devlink|no fixed|firmware|regulatory" | tail -n 14
 	echo "--- device links not active (consumer -- supplier) -------------------"
 	for l in /sys/class/devlink/*; do
 		st="$(cat "$l/status" 2>/dev/null)"

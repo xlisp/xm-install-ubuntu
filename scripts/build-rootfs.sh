@@ -6,7 +6,7 @@ STAGING="$ROOT/rootfs-staging"
 OVERLAY="$ROOT/thor-port/rootfs-overlay"
 BASE="$ROOT/downloads/ubuntu-base-26.04-base-arm64.tar.gz"
 
-SEEDS="systemd systemd-sysv openssh-server iproute2 kmod udev netbase ca-certificates locales sudo nano less"
+SEEDS="systemd systemd-sysv openssh-server iproute2 kmod udev netbase ca-certificates locales sudo nano less wireless-regdb"
 
 if [ ! -d "$STAGING" ]; then
 	echo "== unpacking base =="
